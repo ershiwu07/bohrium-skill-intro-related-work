@@ -12,4 +12,4 @@
 
 ## 好效果
 
-本地单元测试与 `--preflight` 全部通过（覆盖全角色定位通过、虚假引文/同篇冒充双对照/无范围缺口拦截及契约校验）；真机 `deepseek-chat` 实测完整输出 `output_contract` 并准确归属 4/4 来源与数值。固定案例由官方平台评估。
+本地单元测试（`pytest tests/test_intro_skill.py`：**5 passed**）与 `--preflight` 全部通过（覆盖全角色定位通过、无范围“first/首次”绝对化新颖性越权拦截、虚假引文/同 `work_id` 冒充双对照/无范围缺口拦截及 `--emit-result` 契约保留）；真机 `deepseek-chat` 实测 `finished_cleanly=True`，完整输出 `output_contract`，准确归属 4/4 来源与数值并通过 `verify_intro.py`。固定案例由官方平台评估。

@@ -47,3 +47,41 @@ def test_adversarial_ungrounded_quote_single_work_comparison_and_missing_gap_sco
 
 def test_preflight_passes_on_intro_skill() -> None:
     assert vi.run_preflight(Path(__file__).resolve().parent.parent)["preflight"]["ok"] is True
+
+
+def test_unscoped_superlative_overclaim_blocked_and_scoped_allowed() -> None:
+    base_sources = {
+        "p1": {"kind": "prior", "locator": "p1", "work_id": "w1", "text": "Prior models ignored noisy sensors."},
+        "cur": {"kind": "current", "locator": "cur", "text": "Our pipeline models Gaussian sensor noise."},
+    }
+    bad = {
+        "sources": base_sources,
+        "claims": [{"id": "c1", "role": "contribution", "text": "We present the first noise-aware tracker.", "evidence": [{"source": "cur", "quote": "models Gaussian sensor noise"}]}],
+    }
+    res_bad = evidence.audit(bad)
+    assert res_bad["status"] == "partial"
+    assert "unscoped_superlative_overclaim" in res_bad["uncertainty"][0]["codes"]
+
+    good = {
+        "sources": base_sources,
+        "claims": [{"id": "c1", "role": "contribution", "scope": "within the 2020-2024 indoor LiDAR benchmarks reviewed", "text": "To our knowledge, the first benchmarked tracker under calibrated Gaussian noise.", "evidence": [{"source": "cur", "quote": "models Gaussian sensor noise"}]}],
+    }
+    assert evidence.audit(good)["status"] == "ok"
+
+
+def test_same_work_id_comparison_counterexample_and_build_result() -> None:
+    ledger = {
+        "sources": {
+            "p1a": {"kind": "prior", "locator": "p1:s1", "work_id": "same_w", "text": "Table 1 shows 80%."},
+            "p1b": {"kind": "prior", "locator": "p1:s2", "work_id": "same_w", "text": "Table 2 shows 82%."},
+        },
+        "claims": [{"id": "c1", "role": "comparison", "comparison_axis": "accuracy", "text": "Compares two tables from same paper.", "evidence": [{"source": "p1a", "quote": "80%"}, {"source": "p1b", "quote": "82%"}]}],
+    }
+    res = evidence.audit(ledger)
+    assert res["status"] == "partial"
+    assert "missing_comparison_axis_or_comparator" in res["uncertainty"][0]["codes"]
+
+    cd = {"case_id": "int_99", "output_contract": {"case_id": "", "section_markdown": "", "claim_evidence_map": []}}
+    built = evidence.build_result(res, cd, ledger["sources"], "## Related Work\nGrounded.")
+    ok, errs = vi.verify_result(built, case_d=cd)
+    assert ok is True, errs

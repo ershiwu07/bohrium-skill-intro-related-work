@@ -6,6 +6,12 @@ from pathlib import Path
 import re
 
 
+OVERCLAIM_RE = re.compile(
+    r'\b(?:first|never|no\s+prior\s+work|only\s+(?:method|work|study|approach)|unprecedented)\b|首次|从未|尚无研究|唯一方法',
+    re.I,
+)
+
+
 def normalize(s):
     return re.sub(r'\s+',' ',s).strip()
 
@@ -41,6 +47,8 @@ def audit(data):
                 problems.append('missing_comparison_axis_or_comparator')
         if role == 'gap' and not claim.get('scope','').strip():
             problems.append('missing_gap_scope')
+        if OVERCLAIM_RE.search(str(claim.get('text', ''))) and not claim.get('scope', '').strip():
+            problems.append('unscoped_superlative_overclaim')
         if role == 'contribution' and not current.intersection(seen):
             problems.append('current_work_evidence_required')
         if role not in {'context','prior_work','comparison','gap','contribution'}:
@@ -57,15 +65,59 @@ def audit(data):
             'status':'partial' if failures or not output else 'ok'}
 
 
+def build_result(audited, case_data, ledger_sources, section_md=''):
+    """Assemble final Harbor result.json preserving all output_contract keys dynamically."""
+    if not section_md.strip():
+        lines = []
+        for c in audited.get('claims', []):
+            role = c.get('role', '')
+            txt = c.get('text', '')
+            cites = ', '.join(ev.get('source', '') for ev in c.get('evidence', []) if ev.get('source'))
+            lines.append(f"- [{role}] {txt}" + (f" ({cites})" if cites else ''))
+        section_md = "## Introduction\n\n" + "\n".join(lines) + "\n"
+    sources_list = [
+        {'source': k, 'kind': v.get('kind', ''), 'locator': v.get('locator', '')}
+        for k, v in (ledger_sources or {}).items()
+    ]
+    res = {
+        'case_id': str(case_data.get('case_id', '')),
+        'status': audited.get('status', 'partial'),
+        'section_markdown': section_md,
+        'markdown': section_md,
+        'claim_evidence_map': audited.get('claims', []),
+        'coverage': audited.get('coverage', {}),
+        'uncertainty': audited.get('uncertainty', []),
+        'sources': sources_list,
+    }
+    contract = case_data.get('output_contract')
+    if isinstance(contract, dict):
+        for k, default_v in contract.items():
+            if k not in res:
+                res[k] = default_v
+    return res
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('ledger',type=Path)
     p.add_argument('out',type=Path)
+    p.add_argument('--case', type=Path)
+    p.add_argument('--section-md', type=Path)
+    p.add_argument('--emit-result', type=Path)
     a = p.parse_args()
-    result = audit(json.loads(a.ledger.read_text(encoding='utf-8-sig')))
+    ledger_d = json.loads(a.ledger.read_text(encoding='utf-8-sig'))
+    result = audit(ledger_d)
     a.out.parent.mkdir(parents=True,exist_ok=True)
     a.out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
-    print(json.dumps({'status':result['status'],'coverage':result['coverage'],
+    emitted = False
+    if a.emit_result:
+        cd = json.loads(a.case.read_text(encoding='utf-8-sig')) if (a.case and a.case.exists()) else {}
+        smd = a.section_md.read_text(encoding='utf-8-sig') if (a.section_md and a.section_md.exists()) else ''
+        payload = build_result(result, cd, ledger_d.get('sources', {}), smd)
+        a.emit_result.parent.mkdir(parents=True, exist_ok=True)
+        a.emit_result.write_text(json.dumps(payload, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+        emitted = True
+    print(json.dumps({'status':result['status'],'coverage':result['coverage'],'emitted_result':emitted,
                       'uncertainty':result['uncertainty'][:10]},ensure_ascii=False))
 
 
