@@ -65,6 +65,51 @@ def audit(data):
             'status':'partial' if failures or not output else 'ok'}
 
 
+def prepare_sources_from_dir(input_dir):
+    """Deterministically index .json/.md/.txt notes and papers under input_dir into ledger sources."""
+    ignore = {'case.json', 'task.md', 'result.json', 'ledger.json', 'checked.json', 'sources.json'}
+    sources, scanned = {}, []
+    for fp in sorted(Path(input_dir).rglob('*')):
+        if not fp.is_file() or fp.name.lower() in ignore:
+            continue
+        suf = fp.suffix.lower()
+        if suf not in {'.json', '.md', '.txt'}:
+            continue
+        rel = str(fp.relative_to(input_dir)).replace('\\', '/')
+        scanned.append(rel)
+        raw = fp.read_text(encoding='utf-8-sig', errors='replace')
+        if suf == '.json':
+            try:
+                obj = json.loads(raw)
+                items = obj if isinstance(obj, list) else (obj.get('papers') or obj.get('sources') or obj.get('documents') or [obj])
+                idx = 0
+                for item in items:
+                    if isinstance(item, dict):
+                        txt = ' '.join(str(item[k]) for k in ('text', 'claim', 'summary', 'abstract', 'limitation') if item.get(k))
+                        if txt.strip():
+                            idx += 1
+                            sid = str(item.get('id') or item.get('source_id') or f"{fp.stem}_{idx}")
+                            sources[sid] = {
+                                'kind': str(item.get('kind') or 'prior'),
+                                'locator': str(item.get('locator') or f"{rel}:{sid}"),
+                                'work_id': str(item.get('work_id') or item.get('author') or sid),
+                                'material': rel,
+                                'text': txt.strip(),
+                            }
+                if isinstance(obj, dict) and obj.get('our_gap'):
+                    sources['current_gap_note'] = {
+                        'kind': 'current', 'locator': f"{rel}:our_gap", 'work_id': 'current', 'material': rel,
+                        'text': str(obj['our_gap']),
+                    }
+                continue
+            except Exception:
+                pass
+        for idx, para in enumerate([p.strip() for p in re.split(r'\n[ \t]*\n+', raw) if p.strip()], 1):
+            sid = f"{fp.stem}_p{idx}"
+            sources[sid] = {'kind': 'prior', 'locator': f"{rel}:p{idx}", 'work_id': fp.stem, 'material': rel, 'text': para}
+    return {'sources': sources, 'files_scanned': scanned}
+
+
 def build_result(audited, case_data, ledger_sources, section_md=''):
     """Assemble final Harbor result.json preserving all output_contract keys dynamically."""
     if not section_md.strip():
@@ -99,12 +144,21 @@ def build_result(audited, case_data, ledger_sources, section_md=''):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument('ledger',type=Path)
-    p.add_argument('out',type=Path)
+    p.add_argument('ledger', nargs='?', type=Path)
+    p.add_argument('out', type=Path)
+    p.add_argument('--prepare-dir', type=Path, help='Index input notes/papers directory into draft sources JSON')
     p.add_argument('--case', type=Path)
     p.add_argument('--section-md', type=Path)
     p.add_argument('--emit-result', type=Path)
     a = p.parse_args()
+    if a.prepare_dir:
+        prep = prepare_sources_from_dir(a.prepare_dir)
+        a.out.parent.mkdir(parents=True, exist_ok=True)
+        a.out.write_text(json.dumps(prep, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+        print(json.dumps({'sources': len(prep['sources']), 'files': len(prep['files_scanned'])}, ensure_ascii=False))
+        return
+    if not a.ledger:
+        p.error('ledger path is required unless --prepare-dir is passed')
     ledger_d = json.loads(a.ledger.read_text(encoding='utf-8-sig'))
     result = audit(ledger_d)
     a.out.parent.mkdir(parents=True,exist_ok=True)

@@ -85,3 +85,12 @@ def test_same_work_id_comparison_counterexample_and_build_result() -> None:
     built = evidence.build_result(res, cd, ledger["sources"], "## Related Work\nGrounded.")
     ok, errs = vi.verify_result(built, case_d=cd)
     assert ok is True, errs
+
+
+def test_prepare_sources_from_dir_indexes_json_and_markdown(tmp_path: Path) -> None:
+    (tmp_path / "case.json").write_text('{"case_id": "skip_me"}', encoding="utf-8")
+    (tmp_path / "notes.json").write_text('{"papers": [{"id": "P1", "author": "Kim 2024", "claim": "Method X scales linearly."}], "our_gap": "No OOD eval."}', encoding="utf-8")
+    (tmp_path / "extra.md").write_text("Background paragraph two.", encoding="utf-8")
+    prep = evidence.prepare_sources_from_dir(tmp_path)
+    assert "case.json" not in prep["files_scanned"]
+    assert "P1" in prep["sources"] and "current_gap_note" in prep["sources"] and "extra_p1" in prep["sources"]
