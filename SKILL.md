@@ -3,7 +3,7 @@ name: evidence-linked-intro-and-related-work
 description: Draft research introductions and related work from source materials, with bounded literature comparisons, research gaps, and traceable contribution claims.
 ---
 
-> **EFFICIENCY RULE**: Do NOT read `scripts/evidence.py` or `SUBMISSION.md` source code. Build `/app/work/ledger.json` -> run `evidence.py` -> write `/app/output/result.json` -> STOP immediately once verified.
+> **EFFICIENCY RULE**: Do NOT read `scripts/evidence.py` or `SUBMISSION.md` source code. Build `/app/work/ledger.json` -> run `evidence.py` -> immediately write `/app/output/result.json` (do NOT re-read/print `checked.json` separately) -> run `verify_intro.py` -> STOP immediately once `"ok": true`.
 
 Read task.md and case.json together. Identify the requested section, target venue/language, supplied corpus, manuscript contribution and citation style. Distinguish the authors' current work from cited work and from desiderata. Use additional literature only if the task permits it, and cite verified records.
 
