@@ -94,3 +94,21 @@ def test_prepare_sources_from_dir_indexes_json_and_markdown(tmp_path: Path) -> N
     prep = evidence.prepare_sources_from_dir(tmp_path)
     assert "case.json" not in prep["files_scanned"]
     assert "P1" in prep["sources"] and "current_gap_note" in prep["sources"] and "extra_p1" in prep["sources"]
+
+
+def test_prepare_bib_and_sources_file_cli_merge(monkeypatch, tmp_path: Path) -> None:
+    import json
+    (tmp_path / "refs.bib").write_text("@article{chen2023,\n  author={Chen, L.},\n  title={Sparse Attention Survey},\n  year={2023}\n}\n", encoding="utf-8")
+    prep = evidence.prepare_sources_from_dir(tmp_path)
+    assert "chen2023" in prep["sources"] and "Sparse Attention Survey" in prep["sources"]["chen2023"]["text"]
+    src_p, led_p, chk_p, res_p = tmp_path / "sources.json", tmp_path / "ledger.json", tmp_path / "checked.json", tmp_path / "result.json"
+    src_p.write_text(json.dumps(prep), encoding="utf-8")
+    led_p.write_text(json.dumps({"claims": [{"id": "c1", "role": "prior_work", "text": "Chen surveyed sparse attention.", "evidence": [{"source": "chen2023", "quote": "Sparse Attention Survey"}]}]}), encoding="utf-8")
+    case_p = tmp_path / "case.json"
+    case_p.write_text(json.dumps({"case_id": "int_bib", "output_contract": {"case_id": "", "section_markdown": "", "claim_evidence_map": []}}), encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["evidence.py", str(led_p), str(chk_p), "--sources-file", str(src_p), "--case", str(case_p), "--emit-result", str(res_p)])
+    evidence.main()
+    chk = json.loads(chk_p.read_text(encoding="utf-8"))
+    assert chk["status"] == "ok" and chk["coverage"]["prior_work"] == 1
+    res = json.loads(res_p.read_text(encoding="utf-8"))
+    assert res["case_id"] == "int_bib" and len(res["sources"]) == 1

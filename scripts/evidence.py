@@ -65,19 +65,56 @@ def audit(data):
             'status':'partial' if failures or not output else 'ok'}
 
 
+def _parse_bib_sources(raw_bib, rel):
+    """Extract .bib entries into normalized prior source items without external dependencies."""
+    items = {}
+    i, n = 0, len(raw_bib)
+    while i < n:
+        at = raw_bib.find('@', i)
+        if at < 0:
+            break
+        m = re.match(r'@([A-Za-z]+)\s*\{\s*([^,\s{}]+)\s*,', raw_bib[at:])
+        if not m:
+            i = at + 1
+            continue
+        pos = at + m.end()
+        depth = 1
+        start = pos
+        while pos < n and depth > 0:
+            if raw_bib[pos] == '{':
+                depth += 1
+            elif raw_bib[pos] == '}':
+                depth -= 1
+            pos += 1
+        body = raw_bib[start : pos - 1 if depth == 0 else pos]
+        key = m.group(2).strip()
+        fields = {}
+        for fm in re.finditer(r'([A-Za-z]+)\s*=\s*(\{[^{}]*\}|"[^"]*"|\d+)', body):
+            val = re.sub(r'\s+', ' ', fm.group(2).strip().strip('{}\"')).strip()
+            fields[fm.group(1).lower()] = val
+        summary = ' '.join(f"{k}: {fields[k]}." for k in ('author', 'title', 'year', 'abstract') if fields.get(k))
+        if summary:
+            items[key] = {'kind': 'prior', 'locator': f"{rel}#{key}", 'work_id': key, 'material': rel, 'text': summary}
+        i = pos
+    return items
+
+
 def prepare_sources_from_dir(input_dir):
-    """Deterministically index .json/.md/.txt notes and papers under input_dir into ledger sources."""
+    """Deterministically index .json/.md/.txt/.bib notes and papers under input_dir into ledger sources."""
     ignore = {'case.json', 'task.md', 'result.json', 'ledger.json', 'checked.json', 'sources.json'}
     sources, scanned = {}, []
     for fp in sorted(Path(input_dir).rglob('*')):
         if not fp.is_file() or fp.name.lower() in ignore:
             continue
         suf = fp.suffix.lower()
-        if suf not in {'.json', '.md', '.txt'}:
+        if suf not in {'.json', '.md', '.txt', '.bib'}:
             continue
         rel = str(fp.relative_to(input_dir)).replace('\\', '/')
         scanned.append(rel)
         raw = fp.read_text(encoding='utf-8-sig', errors='replace')
+        if suf == '.bib':
+            sources.update(_parse_bib_sources(raw, rel))
+            continue
         if suf == '.json':
             try:
                 obj = json.loads(raw)
@@ -147,6 +184,7 @@ def main():
     p.add_argument('ledger', nargs='?', type=Path)
     p.add_argument('out', type=Path)
     p.add_argument('--prepare-dir', type=Path, help='Index input notes/papers directory into draft sources JSON')
+    p.add_argument('--sources-file', type=Path, help='Optional sources JSON (e.g. from --prepare-dir) merged when ledger omits sources')
     p.add_argument('--case', type=Path)
     p.add_argument('--section-md', type=Path)
     p.add_argument('--emit-result', type=Path)
@@ -160,6 +198,13 @@ def main():
     if not a.ledger:
         p.error('ledger path is required unless --prepare-dir is passed')
     ledger_d = json.loads(a.ledger.read_text(encoding='utf-8-sig'))
+    if a.sources_file and a.sources_file.exists():
+        sf_d = json.loads(a.sources_file.read_text(encoding='utf-8-sig'))
+        base_sources = sf_d.get('sources', sf_d) if isinstance(sf_d, dict) else {}
+        if isinstance(base_sources, dict):
+            merged_sources = dict(base_sources)
+            merged_sources.update(ledger_d.get('sources') or {})
+            ledger_d = dict(ledger_d, sources=merged_sources)
     result = audit(ledger_d)
     a.out.parent.mkdir(parents=True,exist_ok=True)
     a.out.write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n',encoding='utf8')
