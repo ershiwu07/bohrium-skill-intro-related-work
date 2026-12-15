@@ -1,0 +1,11 @@
+{
+  "_notice": "ILLUSTRATIVE SYNTHETIC EXAMPLE ONLY — NOT a formal test case.",
+  "case_id": "illustrative_intro_demo",
+  "status": "ok",
+  "section_markdown": "## Related Work\nPrior graph methods improve AUC by 4.1% [Zhang 2022] while requiring 3D coordinates...",
+  "claim_evidence_map": [
+    {"claim_id": "c1", "role": "prior_work", "source": "P1", "quote": "Graph attention improves molecular docking AUC by 4.1%"}
+  ],
+  "sources": [{"id": "P1", "locator": "notes.json"}],
+  "uncertainty": []
+}
